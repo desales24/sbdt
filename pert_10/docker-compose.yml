@@ -1,0 +1,63 @@
+services:
+  postgres_a:
+    image: postgres:16-alpine
+    container_name: postgres_a
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: db_akademik
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_a_data:/var/lib/postgresql/data
+    networks:
+      - db_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db_akademik"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres_b:
+    image: postgres:16-alpine
+    container_name: postgres_b
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: db_nilai
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_b_data:/var/lib/postgresql/data
+    networks:
+      - db_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db_nilai"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "8080:80"
+    depends_on:
+      - postgres_a
+      - postgres_b
+    networks:
+      - db_network
+
+volumes:
+  postgres_a_data:
+  postgres_b_data:
+
+networks:
+  db_network:
+    driver: bridge
