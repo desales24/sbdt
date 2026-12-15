@@ -1,13 +1,17 @@
 # Praktikum 7: Membandingkan Performa Query Menggunakan `EXPLAIN ANALYZE`
 
 ## A. Tujuan
-Mengukur waktu perencanaan (*Planning Time*) dan waktu eksekusi aktual (*Execution Time*) pada dataset yang lebih besar (10.005 baris) serta menganalisis pengaruh teknik optimasi (*Selection Pushdown*, *Projection Pushdown*, dan *Distributed JOIN*) terhadap performa kueri.
+Mengukur waktu perencanaan (*Planning Time*) dan waktu eksekusi aktual (*Execution Time*) pada dataset berukuran lebih besar (10.005 baris) serta menganalisis pengaruh strategi penyaringan dan `JOIN` terhadap performa.
+
+> **Perhatian:** Pada praktikum ini Anda akan berpindah antara **Server A (`db_akademik`)** dan **Server B (`db_nilai`)**. Ikuti penanda lokasi di setiap langkah dan jalankan perintah `INSERT` **hanya satu kali** agar data tidak ganda.
 
 ---
 
-## B. Langkah-Langkah Pelaksanaan
+## B. Langkah-Langkah Pelaksanaan & Panduan Screenshot
 
-### Langkah 1: Menambahkan 10.000 Data Mahasiswa (Server A – `db_akademik`)
+### Langkah 1: Menambahkan 10.000 Data Mahasiswa
+> 📍 **Jalankan di:** `Server A` > `db_akademik` > `Query Tool` *(jalankan 1x saja)*
+
 ```sql
 INSERT INTO mahasiswa
 SELECT
@@ -27,7 +31,11 @@ FROM generate_series(1, 10000) AS i
 ON CONFLICT (nim) DO NOTHING;
 ```
 
-### Langkah 2: Menambahkan 10.000 Data Nilai (Server B – `db_nilai`)
+---
+
+### Langkah 2: Menambahkan 10.000 Data Nilai
+> 📍 **Jalankan di:** `Server B` > `db_nilai` > `Query Tool` *(jalankan 1x saja — jangan dijalankan dua kali karena tidak ada `ON CONFLICT`)*
+
 ```sql
 INSERT INTO nilai
 (nim, mata_kuliah, nilai)
@@ -41,42 +49,40 @@ FROM generate_series(1, 10000) AS i;
 ---
 
 ### Langkah 3: Memeriksa Jumlah Data
-**Pada Server A (`db_akademik`):**
-```sql
-SELECT COUNT(*)
-FROM mahasiswa;
-```
-*Output:* `10005` baris (5 data awal + 10.000 data tambahan).
+Jalankan kueri pengecekan di masing-masing server:
 
-**Pada Server B (`db_nilai`):**
-```sql
-SELECT COUNT(*)
-FROM nilai;
-```
-*Output:* `10005` baris (5 data awal + 10.000 data tambahan).
+- 📍 **Pada Server A (`db_akademik` > `Query Tool`):**
+  ```sql
+  SELECT COUNT(*)
+  FROM mahasiswa;
+  ```
+- 📍 **Pada Server B (`db_nilai` > `Query Tool`):**
+  ```sql
+  SELECT COUNT(*)
+  FROM nilai;
+  ```
+
+> 📸 **Ambil Screenshot (SS 7.1a & SS 7.1b):** Ambil tangkapan layar hasil `COUNT(*)` pada **Server A** (`db_akademik`) dan **Server B** (`db_nilai`) yang sama-sama menunjukkan angka **`10005`**.
 
 ---
 
-### Langkah 4: Mengukur Query Tanpa Filter (Server A)
+### Langkah 4: Mengukur Query Tanpa Filter
+> 📍 **Jalankan di:** `Server A` > `db_akademik` > `Query Tool`  
+> *(Lebarkan kolom `QUERY PLAN` agar `Planning Time` dan `Execution Time` terlihat utuh)*
+
 ```sql
 EXPLAIN ANALYZE
 SELECT *
 FROM nilai;
 ```
 
-**Hasil Output Aktual:**
-```text
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
- Foreign Scan on nilai  (cost=100.00..118.01 rows=267 width=282) (actual time=2.425..48.506 rows=10005 loops=1)
- Planning Time: 2.415 ms
- Execution Time: 66.499 ms
-(3 rows)
-```
+> 📸 **Ambil Screenshot (SS 7.2):** Pastikan terlihat jumlah baris aktual (`rows=10005`), **`Planning Time`**, dan **`Execution Time`**. Catat kedua nilai waktu tersebut!
 
 ---
 
-### Langkah 5: Mengukur Query dengan Filter (Server A)
+### Langkah 5: Mengukur Query dengan Filter (`nilai >= 90`)
+> 📍 **Jalankan di:** `Server A` > `db_akademik` > `Query Tool`
+
 ```sql
 EXPLAIN ANALYZE
 SELECT
@@ -86,19 +92,13 @@ FROM nilai
 WHERE nilai >= 90;
 ```
 
-**Hasil Output Aktual:**
-```text
-                                                  QUERY PLAN                                                  
---------------------------------------------------------------------------------------------------------------
- Foreign Scan on nilai  (cost=100.00..128.69 rows=325 width=60) (actual time=1.435..14.485 rows=2683 loops=1)
- Planning Time: 0.274 ms
- Execution Time: 15.149 ms
-(3 rows)
-```
+> 📸 **Ambil Screenshot (SS 7.3):** Pastikan terlihat jumlah baris aktual (`rows=2683`), **`Planning Time`**, dan **`Execution Time`**. Catat kedua nilai waktu tersebut (akan dipakai lagi sebagai pembanding "Sebelum optimasi" di Praktikum 8)!
 
 ---
 
-### Langkah 6: Mengukur Query JOIN (Server A)
+### Langkah 6: Mengukur Query JOIN (`nilai >= 90`)
+> 📍 **Jalankan di:** `Server A` > `db_akademik` > `Query Tool`
+
 ```sql
 EXPLAIN ANALYZE
 SELECT
@@ -111,35 +111,27 @@ ON m.nim = n.nim
 WHERE n.nilai >= 90;
 ```
 
-**Hasil Output Aktual:**
-```text
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
- Hash Join  (cost=425.11..454.65 rows=325 width=33) (actual time=4.813..14.773 rows=2683 loops=1)
-   Hash Cond: ((n.nim)::text = (m.nim)::text)
-   ->  Foreign Scan on nilai n  (cost=100.00..128.69 rows=325 width=60) (actual time=1.411..10.382 rows=2683 loops=1)
-   ->  Hash  (cost=200.05..200.05 rows=10005 width=21) (actual time=3.304..3.305 rows=10005 loops=1)
-         Buckets: 16384  Batches: 1  Memory Usage: 664kB
-         ->  Seq Scan on mahasiswa m  (cost=0.00..200.05 rows=10005 width=21) (actual time=0.013..1.098 rows=10005 loops=1)
- Planning Time: 2.479 ms
- Execution Time: 16.328 ms
-(8 rows)
-```
+> 📸 **Ambil Screenshot (SS 7.4):** Pastikan terlihat seluruh baris rencana eksekusi (`Hash Join`, `Foreign Scan`, `Hash`, `Seq Scan`), **`Planning Time`**, dan **`Execution Time`**. Catat kedua nilai waktu tersebut!
 
 ---
 
-## C. Langkah 7: Tabel Dokumentasi & Analisis Hasil Pengujian
+## C. Langkah 7: Membandingkan Hasil Pengujian
 
-| No. | Jenis Query | Planning Time | Execution Time | Actual Rows |
-| :---: | :--- | :---: | :---: | :---: |
-| 1 | `SELECT` seluruh data remote (`SELECT * FROM nilai`) | `2.415 ms` | `66.499 ms` | `10.005` |
-| 2 | `SELECT` dengan filter (`WHERE nilai >= 90`) | `0.274 ms` | `15.149 ms` | `2.683` |
-| 3 | `JOIN` lokal dan remote (`WHERE n.nilai >= 90`) | `2.479 ms` | `16.328 ms` | `2.683` |
+> [!IMPORTANT]
+> **Aturan Modul:** Jangan mengisi waktu eksekusi dengan angka perkiraan. Isikan tabel di bawah menggunakan angka **Planning Time** dan **Execution Time aktual** yang muncul di layar pgAdmin Anda pada SS 7.2, SS 7.3, dan SS 7.4.
 
-### Analisis Perbandingan:
-1. **Pengaruh Filter dan Proyeksi terhadap Transfer Jaringan:**  
-   Query 1 menarik seluruh **4 kolom** dan **10.005 baris** dari Server B melalui jaringan, sehingga membutuhkan waktu eksekusi **`66.499 ms`**. Query 2 hanya meminta **2 kolom** (`nim`, `nilai`) dan menyaring baris di Server B (`WHERE nilai >= 90`), sehingga jumlah baris yang ditransfer berkurang sekitar 73% menjadi **2.683 baris** dan waktu eksekusi turun drastis menjadi **`15.149 ms`** (~4,4 kali lebih cepat).
-2. **Overhead Distributed JOIN:**  
-   Query 3 membutuhkan **`16.328 ms`** (sedikit lebih lama daripada Query 2) karena selain mengambil 2.683 baris dari `nilai` (`10.382 ms`), Server A juga harus memindai 10.005 baris lokal tabel `mahasiswa` (`Seq Scan`: `1.098 ms`) dan membangun tabel hash sebesar `664 kB` di memori (`3.304 ms`) sebelum melakukan `Hash Join`.
-3. **Ketidakakuratan Estimasi Awal (`rows`):**  
-   Perhatikan bahwa pada Query 1 dan 2, optimizer memperkirakan `rows=267` dan `rows=325`, padahal baris aktualnya adalah `10.005` dan `2.683`. Hal ini terjadi karena tabel remote belum diperbarui statistiknya dan opsi `use_remote_estimate` pada `postgres_fdw` belum diaktifkan (yang akan ditangani pada Praktikum 8).
+### Tabel Dokumentasi Pengujian (Isi Sesuai Hasil Screenshot Anda):
+
+| No. | Jenis Query | Planning Time | Execution Time |
+| :---: | :--- | :---: | :---: |
+| 1 | `SELECT` seluruh data remote (Langkah 4) | `... ms` | `... ms` |
+| 2 | `SELECT` dengan filter `nilai >= 90` (Langkah 5) | `... ms` | `... ms` |
+| 3 | `JOIN` lokal dan remote `nilai >= 90` (Langkah 6) | `... ms` | `... ms` |
+
+### Poin Analisis yang Dapat Diamati:
+1. **Perbandingan Query 1 vs Query 2:** Query tanpa filter menarik seluruh `4` kolom dan `10.005` baris dari Server B melalui jaringan, sedangkan Query 2 hanya menarik `2` kolom (`nim`, `nilai`) dan `2.683` baris yang memenuhi kondisi `nilai >= 90`. Pengurangan jumlah kolom (*Projection Pushdown*) dan baris (*Selection Pushdown*) secara signifikan menurunkan biaya transfer jaringan sehingga *Execution Time* menjadi lebih cepat.
+2. **Perbandingan Query 2 vs Query 3:** Query 3 (`JOIN`) umumnya sedikit lebih lama dibanding Query 2 karena selain mengambil `2.683` baris dari Server B, Server A juga melakukan `Seq Scan` terhadap `10.005` baris lokal tabel `mahasiswa` dan membangun tabel hash di memori sebelum melakukan `Hash Join`.
+
+---
+
+**Selanjutnya:** Lanjutkan ke **[praktikum_8.md](praktikum_8.md)** untuk menambahkan index pada Server B dan mengaktifkan `use_remote_estimate` pada Server A.

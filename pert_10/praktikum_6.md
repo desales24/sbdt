@@ -1,21 +1,28 @@
 # Praktikum 6: Menganalisis Query Optimization Menggunakan `EXPLAIN`
 
 ## A. Tujuan
-Menganalisis rencana eksekusi (*query execution plan*) yang disusun oleh *query optimizer* PostgreSQL 16 serta membandingkan estimasi biaya (*cost*) dan jumlah baris (*rows*) antara kueri lokal, kueri remote, *distributed join*, dan *distributed join* dengan filter.
+Menganalisis rencana eksekusi (*query execution plan*) yang disusun oleh *query optimizer* PostgreSQL serta membandingkan estimasi biaya (*cost*) dan jumlah baris (*rows*) antara kueri lokal, kueri remote, *distributed join*, dan *distributed join* dengan filter.
+
+> **Prasyarat:** Dijalankan pada kondisi **5 data awal** (sebelum penambahan 10.000 data di Praktikum 7).  
+> **Lokasi Eksekusi:** Semua perintah di bawah dijalankan pada **Server A > Databases > `db_akademik` > Query Tool**.  
+> **Tips Screenshot:** Tarik/lebarkan kolom `QUERY PLAN` pada panel *Data Output* agar seluruh teks rencana eksekusi terbaca utuh tanpa terpotong.
 
 ---
 
-## B. Langkah-Langkah Pelaksanaan
-*(Seluruh perintah dieksekusi pada database **`db_akademik`** di **Server A** sebelum penambahan 10.000 data)*
+## B. Langkah-Langkah Pelaksanaan & Panduan Screenshot
 
 ### Langkah 1: Mengamati Rencana Eksekusi Query Sederhana (Tabel Lokal)
+> 📍 **Jalankan di:** `Server A` > `db_akademik` > `Query Tool`
+
 ```sql
 EXPLAIN
 SELECT *
 FROM mahasiswa;
 ```
 
-**Hasil Output Aktual:**
+> 📸 **Ambil Screenshot (SS 6.1):** Pastikan terlihat operasi `Seq Scan on mahasiswa` beserta `cost` dan `rows`.
+
+**Referensi Output:**
 ```text
                           QUERY PLAN                          
 --------------------------------------------------------------
@@ -26,13 +33,17 @@ FROM mahasiswa;
 ---
 
 ### Langkah 2: Mengamati Rencana Eksekusi Query Remote
+> 📍 **Jalankan di:** `Server A` > `db_akademik` > `Query Tool`
+
 ```sql
 EXPLAIN (VERBOSE)
 SELECT *
 FROM nilai;
 ```
 
-**Hasil Output Aktual:**
+> 📸 **Ambil Screenshot (SS 6.2):** Pastikan terlihat `Foreign Scan on public.nilai`, baris `Output`, dan `Remote SQL`.
+
+**Referensi Output:**
 ```text
                                 QUERY PLAN                                
 --------------------------------------------------------------------------
@@ -45,6 +56,8 @@ FROM nilai;
 ---
 
 ### Langkah 3: Mengamati Rencana Eksekusi JOIN
+> 📍 **Jalankan di:** `Server A` > `db_akademik` > `Query Tool`
+
 ```sql
 EXPLAIN (VERBOSE)
 SELECT
@@ -56,7 +69,9 @@ JOIN nilai n
 ON m.nim = n.nim;
 ```
 
-**Hasil Output Aktual:**
+> 📸 **Ambil Screenshot (SS 6.3):** Pastikan terlihat keseluruhan 11 baris `QUERY PLAN` (`Hash Join`, `Foreign Scan`, `Remote SQL`, dan `Seq Scan`).
+
+**Referensi Output:**
 ```text
                                     QUERY PLAN                                     
 -----------------------------------------------------------------------------------
@@ -77,6 +92,8 @@ ON m.nim = n.nim;
 ---
 
 ### Langkah 4: Mengamati Query dengan Filter (`WHERE n.nilai >= 85`)
+> 📍 **Jalankan di:** `Server A` > `db_akademik` > `Query Tool`
+
 ```sql
 EXPLAIN (VERBOSE)
 SELECT
@@ -89,7 +106,9 @@ ON m.nim = n.nim
 WHERE n.nilai >= 85;
 ```
 
-**Hasil Output Aktual:**
+> 📸 **Ambil Screenshot (SS 6.4):** Pastikan terlihat `Remote SQL: SELECT nim, nilai FROM public.nilai WHERE ((nilai >= 85::numeric))` serta penurunan `cost` (`155.47` → `143.16`) dan `rows` (`780` → `260`).
+
+**Referensi Output:**
 ```text
                                        QUERY PLAN                                       
 ----------------------------------------------------------------------------------------
@@ -111,12 +130,16 @@ WHERE n.nilai >= 85;
 
 ## C. Langkah 5: Identifikasi Informasi Eksekusi
 
-| Informasi | Keterangan | Temuan Aktual pada Praktikum 6 |
+| Informasi | Keterangan | Pengamatan pada Praktikum 6 |
 | :--- | :--- | :--- |
-| **`Seq Scan`** | Operasi membaca seluruh baris tabel lokal secara berurutan. | Muncul pada tabel `mahasiswa` (`cost=0.00..11.60`). |
-| **`Foreign Scan`** | Operasi mengambil data dari *foreign table* di server remote melalui FDW. | Muncul pada `public.nilai` dengan *startup cost* `100.00` (overhead koneksi/komunikasi jaringan). |
-| **`Hash Join`** | Operasi penggabungan dua tabel menggunakan tabel hash di memori. | Server A membangun hash dari tabel lokal `mahasiswa`, lalu mencocokkan hasil `Foreign Scan` dari `nilai`. |
-| **`Nested Loop`** | Operasi JOIN dengan perulangan bersarang. | Tidak dipilih pada rencana ini karena `Hash Join` lebih efisien untuk menggabungkan kedua himpunan baris tersebut tanpa indeks pada join key. |
-| **`Cost`** | Estimasi biaya internal optimizer (`startup..total`), bukan milidetik. | Total cost JOIN tanpa filter: `155.47` -> turun menjadi `143.16` saat diberi filter `nilai >= 85`. |
-| **`Rows`** | Perkiraan jumlah baris keluaran oleh optimizer. | Estimasi `Foreign Scan` turun dari `975` baris menjadi `325` baris karena adanya filter. *(Catatan: nilai estimasi default ini masih belum akurat karena statistik/estimasi remote belum diperbarui).* |
-| **`Remote SQL`** | Kueri SQL aktual yang dikirim ke Server B. | Pada Langkah 4 terlihat `SELECT nim, nilai FROM public.nilai WHERE ((nilai >= 85::numeric))`, membuktikan **Selection Pushdown** dan **Projection Pushdown** aktif. |
+| **`Foreign Scan`** | Operasi membaca data dari *foreign table*. | Muncul pada `public.nilai` dengan *startup cost* `100.00` (overhead koneksi/komunikasi ke Server B). |
+| **`Seq Scan`** | Operasi membaca tabel lokal secara berurutan. | Muncul pada tabel `mahasiswa` (`cost=0.00..11.60`). |
+| **`Hash Join`** | Operasi penggabungan menggunakan tabel hash di memori. | Server A membangun tabel hash dari `mahasiswa`, lalu mencocokkan hasil `Foreign Scan` dari `nilai`. |
+| **`Nested Loop`** | Operasi JOIN dengan perulangan bersarang. | Tidak dipilih pada kueri ini karena `Hash Join` lebih efisien untuk struktur data tanpa indeks pada join key. |
+| **`Cost`** | Estimasi biaya internal optimizer (bukan milidetik). | Total cost JOIN turun dari `155.47` (tanpa filter) menjadi `143.16` (dengan filter `nilai >= 85`). |
+| **`Rows`** | Estimasi jumlah baris keluaran. | Estimasi `Foreign Scan` turun dari `975` menjadi `325` baris ketika filter diterapkan. |
+| **`Remote SQL`** | Query aktual yang dikirim ke Server B. | Pada Langkah 4 terlihat `WHERE ((nilai >= 85::numeric))` dan hanya kolom `nim, nilai` yang diambil (*Selection & Projection Pushdown*). |
+
+---
+
+**Selanjutnya:** Lanjutkan ke **[praktikum_7.md](praktikum_7.md)** untuk menambahkan 10.000 data dan menguji performa aktual dengan `EXPLAIN ANALYZE`.
